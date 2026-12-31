@@ -1,24 +1,22 @@
 package com.example.simple_spend.controller;
 
-import com.example.simple_spend.config.JwtUtil;
 import com.example.simple_spend.model.Investment;
 import com.example.simple_spend.model.User;
 import com.example.simple_spend.repository.InvestmentRepository;
 import com.example.simple_spend.repository.UserRepository;
 import com.example.simple_spend.service.MarketDataService;
 import com.example.simple_spend.service.MarketDataService.AssetMarketDTO;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/investments")
-@CrossOrigin(origins = {"http://localhost:5173", "http://localhost:8081"})
 public class InvestmentController {
 
     @Autowired
@@ -28,33 +26,28 @@ public class InvestmentController {
     private UserRepository userRepository;
 
     @Autowired
-    private JwtUtil jwtUtil;
-
-    @Autowired
     private MarketDataService marketDataService;
 
-    private User resolveAuthenticatedUser(String authHeader) {
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            throw new RuntimeException("Missing or invalid Authorization header");
-        }
-        String token = authHeader.substring(7);
-        String username = jwtUtil.extractUsername(token);
-        return userRepository.findByUsername(username)
+    private User getCurrentUser(Principal principal) {
+        return userRepository.findByUsername(principal.getName())
                 .orElseThrow(() -> new RuntimeException("User session profile not found"));
     }
 
     @GetMapping
-    public List<Investment> getUserInvestments(@RequestHeader("Authorization") String authHeader) {
-        User user = resolveAuthenticatedUser(authHeader);
+    public List<Investment> getUserInvestments(Principal principal) {
+        User user = getCurrentUser(principal);
         List<Investment> holdings = investmentRepository.findByUserId(user.getId());
 
-        // Automatically refresh current live market prices for accurate unrealized P&L
+        // Automatically refresh current live market prices (uses 30-min cache in MarketDataService)
         for (Investment h : holdings) {
             try {
                 AssetMarketDTO quote = marketDataService.getMarketQuote(h.getSymbol());
                 if (quote != null && quote.currentPrice > 0) {
-                    h.setCurrentPrice(BigDecimal.valueOf(quote.currentPrice));
-                    investmentRepository.save(h);
+                    BigDecimal latestPrice = BigDecimal.valueOf(quote.currentPrice);
+                    if (h.getCurrentPrice() == null || h.getCurrentPrice().compareTo(latestPrice) != 0) {
+                        h.setCurrentPrice(latestPrice);
+                        investmentRepository.save(h);
+                    }
                 }
             } catch (Exception ignored) {
                 // Keep existing cached price if network call fails
@@ -65,11 +58,8 @@ public class InvestmentController {
     }
 
     @PostMapping
-    public Investment createInvestment(
-            @RequestHeader("Authorization") String authHeader,
-            @RequestBody Investment investment) {
-
-        User user = resolveAuthenticatedUser(authHeader);
+    public Investment createInvestment(Principal principal, @RequestBody Investment investment) {
+        User user = getCurrentUser(principal);
         investment.setUser(user);
 
         if (investment.getId() == null || investment.getId().isEmpty()) {
@@ -91,11 +81,11 @@ public class InvestmentController {
 
     @PutMapping("/{id}")
     public ResponseEntity<Investment> updateInvestment(
-            @RequestHeader("Authorization") String authHeader,
+            Principal principal,
             @PathVariable String id,
             @RequestBody Investment details) {
 
-        User user = resolveAuthenticatedUser(authHeader);
+        User user = getCurrentUser(principal);
 
         return investmentRepository.findById(id)
                 .map(holding -> {
@@ -113,11 +103,8 @@ public class InvestmentController {
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deleteInvestment(
-            @RequestHeader("Authorization") String authHeader,
-            @PathVariable String id) {
-
-        User user = resolveAuthenticatedUser(authHeader);
+    public ResponseEntity<Void> deleteInvestment(Principal principal, @PathVariable String id) {
+        User user = getCurrentUser(principal);
 
         return investmentRepository.findById(id)
                 .map(holding -> {
