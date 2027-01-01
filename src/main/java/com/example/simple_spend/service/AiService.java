@@ -142,12 +142,15 @@ import java.time.LocalDate;
 
 @Service
 public class AiService {
-
-    @Value("${gemini.api.key:}")
+    //    private static final String GEMINI_API_URL =
+//            "https://googleapis.com";
+    @Value("${gemini.api.key}")
     private String apiKey;
 
-    private static final String GEMINI_API_URL =
-            "https://googleapis.com";
+
+
+    @Value("${gemini.api.url}")
+    private String GEMINI_API_URL;
 
     private final HttpClient client = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
@@ -164,7 +167,8 @@ public class AiService {
         }
 
         try {
-            String targetUrl = GEMINI_API_URL + apiKey;
+//            String targetUrl = GEMINI_API_URL  + "?key=" + apiKey;
+            String targetUrl = GEMINI_API_URL;
 
             String systemPrompt = "You are a backend financial parsing engine. Analyze the text and classify the intent as either 'EXPENSE' or 'INVESTMENT'.\n"
                     + "Today's date is " + LocalDate.now() + ".\n\n"
@@ -199,9 +203,17 @@ public class AiService {
             contents.put("parts", new JSONArray().put(parts));
             jsonBody.put("contents", new JSONArray().put(contents));
 
+//            HttpRequest request = HttpRequest.newBuilder()
+//                    .uri(URI.create(targetUrl))
+//                    .header("Content-Type", "application/json")
+//                    .timeout(Duration.ofSeconds(15))
+//                    .POST(HttpRequest.BodyPublishers.ofString(jsonBody.toString()))
+//                    .build();
+
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(targetUrl))
                     .header("Content-Type", "application/json")
+                    .header("x-goog-api-key", apiKey)
                     .timeout(Duration.ofSeconds(15))
                     .POST(HttpRequest.BodyPublishers.ofString(jsonBody.toString()))
                     .build();
